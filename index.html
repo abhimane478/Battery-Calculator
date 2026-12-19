@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Battery pack calculator</title>
+<meta name="claude:search" content="A calculator for basic EV battery pack engineering: series and parallel configuration, voltage, capacity, energy, mass and energy density, pack sizing for a target voltage and energy, current and C-rate, range, charging time, and resistive heat and voltage sag. Users enter cell data or pick a cell preset and every result updates live, with a drawn S x P cell layout. Similar to a battery design spreadsheet or pack sizing tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--sea:light-dark(#bfe3ee,#123341);--ink:light-dark(#13242e,#e6f0f2);--mut:light-dark(#4d5f68,#9fb3ba);--br:light-dark(#a8551b,#e08a4c);--acc:light-dark(#d6127e,#ff5cae);--card:light-dark(#fff,#132a35);--line:light-dark(#d9d6c4,#24414e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Overpass,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0}h2{font-size:clamp(24px,4vw,32px);color:var(--br)}
+.w{max-width:1240px;margin:0 auto;padding:0 16px}
+.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+input,select{font:16px Overpass,sans-serif;color:var(--ink);background:var(--card);border:1.5px solid var(--line);border-radius:8px;padding:10px;min-height:44px;width:100%}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+.r{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;margin-top:18px}
+.r div{background:var(--card);border-left:4px solid var(--br);padding:10px 12px;border-radius:0 8px 8px 0}
+.r b{display:block;font-size:26px;font-weight:800;line-height:1.15}.r span{font-size:13px;color:var(--mut)}
+.r .k{border-color:var(--acc)}.r .k b{color:var(--acc)}
+section{padding:40px 0;border-top:1px solid var(--line)}
+.note{font-size:13px;color:var(--mut);margin:10px 0 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--sea);padding:28px 0 32px}
+header h1{font-size:clamp(32px,6vw,52px)}
+header p{margin:8px 0 18px;max-width:640px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:24px;align-items:start}
+@media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}}
+#svgwrap{background:var(--bg);border-radius:12px;padding:12px;border:1.5px solid var(--line)}
+#pack-svg{width:100%;height:auto;display:block}
+.cap{font-size:13px;color:var(--mut);margin-top:6px}
+</style>
+<header>
+ <div class="w">
+  <h1>Battery pack calculator</h1>
+  <p>Enter your cell data and S × P layout. Every section below uses this pack and updates as you type.</p>
+  <div class="hero">
+   <div>
+    <div class="g">
+     <label style="grid-column:1/-1">Cell preset
+      <select id="preset"><option value="">Custom</option></select></label>
+     <label>Cells in series (S)<input id="s" type="number" min="1" step="1" value="20" inputmode="numeric"></label>
+     <label>Cells in parallel (P)<input id="p" type="number" min="1" step="1" value="8" inputmode="numeric"></label>
+     <label>Cell nominal V<input id="cv" type="number" step="0.01" value="3.6" inputmode="decimal"></label>
+     <label>Cell capacity Ah<input id="ca" type="number" step="0.1" value="5" inputmode="decimal"></label>
+     <label>Cell max V<input id="cmax" type="number" step="0.01" value="4.2" inputmode="decimal"></label>
+     <label>Cell min V<input id="cmin" type="number" step="0.01" value="2.5" inputmode="decimal"></label>
+     <label>Cell mass g<input id="cm" type="number" step="1" value="70" inputmode="decimal"></label>
+     <label>Cell DCIR mΩ<input id="cr" type="number" step="0.1" value="15" inputmode="decimal"></label>
+     <label>Cell max cont. C<input id="cc" type="number" step="0.1" value="2" inputmode="decimal"></label>
+     <label>Non-cell mass % of pack<input id="oh" type="number" step="1" value="30" inputmode="decimal"></label>
+    </div>
+    <p class="note">Presets are typical datasheet-style values, not a specific supplier's cell. Replace with your cell data.</p>
+   </div>
+   <div>
+    <div id="svgwrap"><svg id="pack-svg" role="img" aria-label="Cell layout"></svg></div>
+    <div class="cap" id="svgcap"></div>
+    <div class="r" id="pack-out"></div>
+   </div>
+  </div>
+ </div>
+</header>
+
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--ink);}
+nav .scroll{display:flex;gap:4px;padding:6px 16px;max-width:1240px;margin:0 auto}
+nav a{color:var(--bg);text-decoration:none;padding:10px 12px;border-radius:6px;white-space:nowrap;font-weight:600;font-size:15px}
+nav a:hover{background:var(--br)}
+@media(max-width:900px){nav{position:static}}
+</style>
+<nav><div class="scroll">
+ <a href="#sizing">Sizing</a><a href="#power">Current & C-rate</a><a href="#range">Range</a><a href="#charge">Charging</a><a href="#heat">Heat & sag</a>
+</div></nav>
+
+<section id="sizing"><div class="w">
+ <h2>Size a pack for a target</h2>
+ <p>Finds S and P from a target voltage and energy, using the cell above.</p>
+ <div class="g">
+  <label>Target nominal V<input id="tv" type="number" step="1" value="72" inputmode="decimal"></label>
+  <label>Target energy kWh<input id="te" type="number" step="0.1" value="3" inputmode="decimal"></label>
+ </div>
+ <div class="r" id="sizing-out"></div>
+ <p class="note"><button id="apply" type="button" style="font:600 15px Overpass,sans-serif;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer">Use this S × P above</button></p>
+</div></section>
+
+<section id="power"><div class="w">
+ <h2>Current and C-rate</h2>
+ <p>Current drawn for a given motor/controller power, checked against the cell limit.</p>
+ <div class="g">
+  <label>Continuous power kW<input id="pc" type="number" step="0.1" value="3" inputmode="decimal"></label>
+  <label>Peak power kW<input id="pp" type="number" step="0.1" value="6" inputmode="decimal"></label>
+ </div>
+ <div class="r" id="power-out"></div>
+ <p class="note">Worst-case current is at pack minimum voltage (I = P ÷ V).</p>
+</div></section>
+
+<section id="range"><div class="w">
+ <h2>Range estimate</h2>
+ <div class="g">
+  <label>Usable SOC window %<input id="dod" type="number" step="1" value="90" inputmode="decimal"></label>
+  <label>Consumption Wh/km<input id="whkm" type="number" step="1" value="35" inputmode="decimal"></label>
+ </div>
+ <div class="r" id="range-out"></div>
+</div></section>
+
+<section id="charge"><div class="w">
+ <h2>Charging time</h2>
+ <div class="g">
+  <label>Charger current A<input id="ci" type="number" step="0.5" value="10" inputmode="decimal"></label>
+  <label>From SOC %<input id="sf" type="number" step="1" value="20" inputmode="decimal"></label>
+  <label>To SOC %<input id="st" type="number" step="1" value="100" inputmode="decimal"></label>
+  <label>Charge efficiency %<input id="ce" type="number" step="1" value="95" inputmode="decimal"></label>
+ </div>
+ <div class="r" id="charge-out"></div>
+ <p class="note">Model: full current up to 80% SOC; above 80% (CV taper) at half current on average. Treat as an estimate.</p>
+</div></section>
+
+<section id="heat"><div class="w">
+ <h2>Heat and voltage sag</h2>
+ <p>Pack resistance from cell DCIR plus busbars, welds and connectors.</p>
+ <div class="g">
+  <label>Interconnect resistance mΩ (total)<input id="ri" type="number" step="0.5" value="10" inputmode="decimal"></label>
+ </div>
+ <div class="r" id="heat-out"></div>
+ <p class="note">R_pack = S × DCIR ÷ P + interconnect. Heat = I² × R. Sag = I × R. Uses the continuous and peak currents from the C-rate section.</p>
+</div></section>
+
+<section style="padding:24px 0"><div class="w"><p class="note">Formulas: V = S × cell V · Ah = P × cell Ah · Wh = V × Ah · C-rate = I ÷ Ah · Range = Wh × SOC window ÷ Wh/km. Your inputs are remembered in this browser.</p></div></section>
+
+<script>
+{
+const $=i=>document.getElementById(i),n=i=>parseFloat($(i).value)||0;
+const f=(x,d=1)=>isFinite(x)?x.toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d}):'–';
+const tile=(v,u,l,k)=>`<div${k?' class="k"':''}><b>${v} ${u}</b><span>${l}</span></div>`;
+const presets={
+ 'NMC 21700 · 5 Ah':{cv:3.6,ca:5,cmax:4.2,cmin:2.5,cm:70,cr:15,cc:2},
+ 'NMC 18650 · 2.9 Ah':{cv:3.6,ca:2.9,cmax:4.2,cmin:2.5,cm:47,cr:22,cc:3},
+ 'LFP 32140 · 15 Ah':{cv:3.2,ca:15,cmax:3.65,cmin:2.5,cm:330,cr:5,cc:1},
+ 'LFP 26650 · 3.6 Ah':{cv:3.2,ca:3.6,cmax:3.65,cmin:2.5,cm:86,cr:12,cc:3}};
+$('preset').innerHTML+=Object.keys(presets).map(k=>`<option>${k}</option>`).join('');
+$('preset').addEventListener('change',e=>{const p=presets[e.target.value];if(!p)return;for(const k in p)$(k).value=p[k];calc();});
+
+function draw(S,P){
+ const svg=$('pack-svg'),mc=Math.min(S,24),mr=Math.min(P,8),c=22,gx=6,gy=8,pad=18;
+ const W=pad*2+mc*(c+gx),H=pad*2+mr*(c+gy)+10;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ let o='';
+ for(let j=0;j<mc;j++){const x=pad+j*(c+gx);
+  o+=`<rect x="${x-2}" y="${pad-6}" width="${c+4}" height="${mr*(c+gy)+4}" rx="4" fill="none" stroke="var(--br)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+  for(let i=0;i<mr;i++){const y=pad+i*(c+gy);o+=`<circle cx="${x+c/2}" cy="${y+c/2}" r="${c/2-1}" fill="${(j%2)?'var(--sea)':'var(--card)'}" stroke="var(--ink)" stroke-width="1.5"/>`;}
+  if(j<mc-1)o+=`<line x1="${x+c+2}" y1="${H-14}" x2="${x+c+gx-2}" y2="${H-14}" stroke="var(--acc)" stroke-width="3"/>`;}
+ o+=`<text x="${pad}" y="${H-2}" font-size="11" fill="var(--mut)" font-family="Overpass">+</text><text x="${W-pad-6}" y="${H-2}" font-size="11" fill="var(--mut)" font-family="Overpass">−</text>`;
+ svg.innerHTML=o;
+ $('svgcap').textContent=`${S}S${P}P · ${S*P} cells · each dashed column is one parallel group`+(S>24||P>8?` (drawing shows first ${mc} × ${mr})`:'');
+}
+
+function calc(){
+ const S=Math.max(1,Math.round(n('s'))),P=Math.max(1,Math.round(n('p')));
+ const cv=n('cv'),ca=n('ca'),V=S*cv,Vmax=S*n('cmax'),Vmin=S*n('cmin'),Ah=P*ca,Wh=V*Ah;
+ const cellKg=S*P*n('cm')/1000,oh=Math.min(n('oh'),95),packKg=cellKg/(1-oh/100);
+ draw(S,P);
+ $('pack-out').innerHTML=[tile(f(Wh/1000,2),'kWh','Pack energy',1),tile(f(V,1),'V','Nominal voltage'),tile(f(Ah,1),'Ah','Capacity'),
+  tile(`${f(Vmin,0)}–${f(Vmax,0)}`,'V','Voltage range'),tile(f(packKg,1),'kg',`Pack mass (cells ${f(cellKg,1)} kg)`),
+  tile(f(Wh/packKg,0),'Wh/kg',`Pack density (cell ${f(Wh/cellKg,0)})`)].join('');
+
+ const Sn=Math.max(1,Math.round(n('tv')/cv)),Pn=Math.max(1,Math.ceil(n('te')*1000/(Sn*cv*ca)));
+ $('sizing-out').innerHTML=[tile(`${Sn}S${Pn}P`,'','Suggested layout',1),tile(f(Sn*cv,1),'V','Actual nominal'),
+  tile(f(Sn*cv*Pn*ca/1000,2),'kWh','Actual energy'),tile(Sn*Pn,'','Cells needed')].join('');
+ $('apply').onclick=()=>{$('s').value=Sn;$('p').value=Pn;$('preset').value=$('preset').value;calc();save();location.hash='';scrollTo({top:0,behavior:'smooth'});};
+
+ const Ic=n('pc')*1000/Vmin,Ip=n('pp')*1000/Vmin,Ilim=Ah*n('cc'),ok=Ic<=Ilim;
+ $('power-out').innerHTML=[tile(f(Ic,0),'A','Continuous current',1),tile(f(Ic/Ah,2),'C','Continuous C-rate'),
+  tile(f(Ip,0),'A','Peak current'),tile(f(Ip/Ah,2),'C','Peak C-rate'),tile(f(Ic/P,1),'A','Per cell, continuous'),
+  tile(f(Ilim,0),'A',`Pack limit at ${f(n('cc'),1)}C (${f(Ilim*V/1000,1)} kW)`),
+  `<div class="k"><b>${ok?'Within limit':'Over limit'}</b><span>Continuous vs cell rating (${f(Ic/Ilim*100,0)}%)</span></div>`].join('');
+
+ const use=Wh*n('dod')/100;
+ $('range-out').innerHTML=[tile(f(use/n('whkm'),0),'km','Estimated range',1),tile(f(use/1000,2),'kWh','Usable energy'),
+  tile(f(n('whkm')*100/1000,1),'kWh','Per 100 km')].join('');
+
+ const a=Math.min(Math.max(n('sf'),0),100),b=Math.min(Math.max(n('st'),0),100),I=n('ci'),eff=n('ce')/100||1;
+ const cc=Math.max(0,Math.min(b,80)-a),cvp=Math.max(0,b-Math.max(a,80));
+ const h=Ah/100*(cc/I+cvp/(I*0.5))/eff;
+ $('charge-out').innerHTML=[tile(`${Math.floor(h)} h ${Math.round((h%1)*60)}`,'min','Charge time',1),tile(f(I/Ah,2),'C','Charge C-rate'),
+  tile(f(I*Vmax/1000,2),'kW','Charger power (approx.)'),tile(f(Wh*(b-a)/100/eff/1000,2),'kWh','Energy from grid')].join('');
+
+ const R=(S*n('cr')/P+n('ri'))/1000;
+ $('heat-out').innerHTML=[tile(f(R*1000,1),'mΩ','Pack resistance',1),tile(f(Ic*Ic*R,0),'W','Heat at continuous'),
+  tile(f(Ip*Ip*R,0),'W','Heat at peak'),tile(f(Ic*R,1),'V','Sag at continuous'),tile(f(Ip*R,1),'V','Sag at peak'),
+  tile(f(Ic*Ic*R/(n('pc')*1000)*100,1),'%','Loss at continuous')].join('');
+}
+
+const ids=[...document.querySelectorAll('input,select')].map(e=>e.id);
+function save(){try{localStorage.setItem('bpc',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).value]))))}catch(e){}}
+try{const d=JSON.parse(localStorage.getItem('bpc')||'{}');for(const i in d)if($(i)&&d[i]!=='')$(i).value=d[i];}catch(e){}
+document.addEventListener('input',e=>{if(e.target.id!=='preset'&&['cv','ca','cmax','cmin','cm','cr','cc'].includes(e.target.id))$('preset').value='';calc();save();});
+document.addEventListener('change',save);
+calc();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
